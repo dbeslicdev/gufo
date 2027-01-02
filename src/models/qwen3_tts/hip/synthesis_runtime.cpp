@@ -1290,6 +1290,7 @@ private:
       });
       owned->insert(owned->end(), admitted.begin(), admitted.end());
 
+      const std::size_t admitted_begin = prefilling.size();
       for (auto& job : admitted) {
         if (job->Cancelled()) {
           job->FinishError("Qwen3-TTS native generation cancelled");
@@ -1334,8 +1335,10 @@ private:
           slot.stream_codes = slot.prompt.reference_codes.codes;
         }
         prefilling.push_back(std::move(slot));
-        if (prefilling.back().reference_frames != 0) {
-          admitted_references.push_back(prefilling.back().stream_codes);
+      }
+      for (std::size_t i = admitted_begin; i < prefilling.size(); ++i) {
+        if (prefilling[i].reference_frames != 0) {
+          admitted_references.push_back(prefilling[i].stream_codes);
         }
       }
       prefill_requests.clear();
