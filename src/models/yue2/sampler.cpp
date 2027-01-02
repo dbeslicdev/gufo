@@ -5,6 +5,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <stdexcept>
 #include <unordered_map>
 
 namespace gufo::models::yue2 {
@@ -93,8 +94,20 @@ std::uint32_t TokenSampler::Next(std::span<const float> conditional,
 
   std::uint32_t chosen = 0;
   if (sampling_.temperature == 0.0F) {
-    chosen = static_cast<std::uint32_t>(
-        std::max_element(scores_.begin(), scores_.end()) - scores_.begin());
+    bool found = false;
+    float best = kNegativeInfinity;
+    for (std::uint32_t i = 0; i < n; ++i) {
+      const float score = scores_[i];
+      if (!std::isfinite(score))
+        continue;
+      if (!found || score > best) {
+        found = true;
+        best = score;
+        chosen = i;
+      }
+    }
+    if (!found)
+      throw std::runtime_error("sampler received no finite logits");
   } else {
     if (sampling_.temperature != 1.0F) {
       for (float& score : scores_)
@@ -107,7 +120,7 @@ std::uint32_t TokenSampler::Next(std::span<const float> conditional,
     top_.clear();
     for (std::uint32_t i = 0; i < n; ++i) {
       const float score = scores_[i];
-      if (score == kNegativeInfinity)
+      if (!std::isfinite(score))
         continue;
       if (top_.size() < k) {
         top_.push_back(score);
@@ -122,9 +135,11 @@ std::uint32_t TokenSampler::Next(std::span<const float> conditional,
         top_.size() < k || top_.empty() ? kNegativeInfinity : top_.front();
     candidates_.clear();
     for (std::uint32_t i = 0; i < n; ++i) {
-      if (scores_[i] != kNegativeInfinity && scores_[i] >= threshold)
+      if (std::isfinite(scores_[i]) && scores_[i] >= threshold)
         candidates_.push_back({i, scores_[i]});
     }
+    if (candidates_.empty())
+      throw std::runtime_error("sampler received no finite logits");
     const auto descending = [](const Candidate& a, const Candidate& b) {
       return a.score > b.score || (a.score == b.score && a.index < b.index);
     };

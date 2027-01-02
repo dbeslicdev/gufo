@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -121,6 +122,47 @@ void TestSampler() {
   for (int i = 0; i < 16; ++i)
     Expect(a.Next(spread, {}, 1.0F) == b.Next(spread, {}, 1.0F),
            "deterministic draws");
+
+  // Non-finite logits are skipped rather than poisoning top-k or greedy; when
+  // no finite candidate remains, sampling throws instead of reading an empty
+  // candidate list.
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  const float inf = std::numeric_limits<float>::infinity();
+  {
+    yue2::TokenSampler s(Phase::kSemantic, defaults, 1, false);
+    std::vector<float> row = Window(Phase::kSemantic, -inf);
+    row[0] = nan;
+    row[7] = inf;
+    row[12] = 2.0F;
+    Expect(s.Next(row, {}, 1.0F) == yue2::kMusicEnd + 12,
+           "stochastic sampling skips NaN and +inf");
+  }
+  {
+    yue2::Sampling greedy_any = greedy;
+    greedy_any.min_tokens = 0;
+    yue2::TokenSampler s(Phase::kSemantic, greedy_any, 1, false);
+    std::vector<float> row = Window(Phase::kSemantic, -1.0F);
+    row[0] = nan;
+    row[15] = 3.0F;
+    Expect(s.Next(row, {}, 1.0F) == yue2::kMusicEnd + 15,
+           "greedy sampling skips leading NaN");
+  }
+  const auto expect_throws = [&](const yue2::Sampling& cfg, float fill,
+                                 const std::string& label) {
+    yue2::TokenSampler s(Phase::kSemantic, cfg, 1, false);
+    std::vector<float> row = Window(Phase::kSemantic, fill);
+    bool threw = false;
+    try {
+      (void)s.Next(row, {}, 1.0F);
+    } catch (const std::runtime_error&) {
+      threw = true;
+    }
+    Expect(threw, label);
+  };
+  expect_throws(defaults, -inf, "stochastic all -inf throws");
+  expect_throws(defaults, nan, "stochastic all NaN throws");
+  expect_throws(greedy, -inf, "greedy all -inf throws");
+  expect_throws(greedy, nan, "greedy all NaN throws");
 }
 
 void TestProtocol() {
