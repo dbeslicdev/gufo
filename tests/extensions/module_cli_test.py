@@ -128,9 +128,14 @@ with tempfile.TemporaryDirectory() as temp:
     repository = Path(temp) / "repository"
     shutil.copytree(fixture, repository)
     if os.name != "nt":
-        # A file symlink is copied as one and digested under its own name.
+        # A file symlink is copied as one and digested under its own name; a
+        # directory symlink stays a symlink so targets through it stay valid.
         (repository / "notes.md").write_text("notes\n")
         (repository / "notes-link.md").symlink_to("notes.md")
+        (repository / "sub").mkdir()
+        (repository / "sub" / "a.txt").write_text("sub\n")
+        (repository / "sub-link").symlink_to("sub")
+        (repository / "sub-file-link.txt").symlink_to("sub-link/a.txt")
     git("init", "--quiet", cwd=repository)
     git("add", ".", cwd=repository)
     first = commit("0.1.0", cwd=repository)
@@ -170,8 +175,13 @@ with tempfile.TemporaryDirectory() as temp:
     assert installed["sourceKind"] == "registry" and installed["revision"] == first, installed
     assert installed["version"] == "0.1.0" and installed["status"] == "ready", installed
     if os.name != "nt":
-        link = Path(temp) / "store" / "module_fixture" / "source" / "notes-link.md"
+        source = Path(temp) / "store" / "module_fixture" / "source"
+        link = source / "notes-link.md"
         assert link.is_symlink() and link.read_text() == "notes\n", link
+        dir_link = source / "sub-link"
+        assert dir_link.is_symlink() and (dir_link / "a.txt").read_text() == "sub\n", dir_link
+        via_dir = source / "sub-file-link.txt"
+        assert via_dir.is_symlink() and via_dir.read_text() == "sub\n", via_dir
 
     publish(release("0.2.0", second, second_digest), release("0.1.0", first, first_digest))
     [offered] = [e for e in listing() if e["name"] == "module_fixture"]

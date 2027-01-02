@@ -54,7 +54,7 @@ void CopySource(const fs::path& from, const fs::path& to) {
       it.disable_recursion_pending();
       continue;
     }
-    if (it->is_directory())
+    if (!it->is_symlink() && it->is_directory())
       fs::create_directories(to / relative);
     else
       fs::copy(it->path(), to / relative, fs::copy_options::copy_symlinks);
